@@ -15,8 +15,9 @@ LABEL org.opencontainers.image.title="frontend" \
       org.opencontainers.image.version="${APP_VERSION}"
 ENV APP_VERSION=${APP_VERSION} \
     TODO_SERVICE_URL=http://todo-service:8080 \
-    ACTIVITY_SERVICE_URL=http://activity-service:8080 \
-    NGINX_RESOLVER=127.0.0.11
+    ACTIVITY_SERVICE_URL=http://activity-service:8080
+# Derives NGINX_RESOLVER from /etc/resolv.conf unless it is set explicitly.
+COPY --chmod=0755 nginx/10-resolver.envsh /docker-entrypoint.d/10-resolver.envsh
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080

@@ -1,0 +1,13 @@
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
+
+# Personal, machine-specific helpers (kept outside version control)
+Claude outputs/
+
+# Packaged Helm charts
+*.tgz
+
+# IDE build output (VS Code Java / Eclipse)
+todo-system/services/*/bin/

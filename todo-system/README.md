@@ -70,7 +70,7 @@ Every API response carries `X-Served-By` (container/pod name) and `X-App-Version
 | `CHAOS_FAILURE_RATE` (0–1), `CHAOS_LATENCY_MS` | todo | 0 |
 | `SPRING_PROFILES_ACTIVE=json` | todo, activity | plain logs; `json` = ECS structured logs |
 | `TODO_SERVICE_URL`, `ACTIVITY_SERVICE_URL` | frontend | compose service names |
-| `NGINX_RESOLVER` | frontend | `127.0.0.11` (Docker DNS) |
+| `NGINX_RESOLVER` | frontend | first `nameserver` in `/etc/resolv.conf` (Docker: `127.0.0.11`, Kubernetes: cluster DNS) |
 
 ## Inner loop (no image builds)
 
@@ -85,27 +85,25 @@ docker compose up -d --wait postgres nats
 
 ## Kubernetes deployment
 
-Kubernetes resources are owned by the component they deploy:
-
-- `services/<service>/k8s/` contains that service's Deployment and Service,
-- `infra/postgres/k8s/` contains database configuration, storage and networking,
-- `infra/nats/k8s/` contains the NATS message broker Deployment and Service,
-- the root `kustomization.yaml` composes the complete application.
-
-After preparing a cluster and making the images available to it, deploy from this directory:
+The Helm chart in `helm/todo-system/` is the only Kubernetes deployment definition. Environment-specific values
+live in `helm/environments/`. After preparing a cluster and making the images available to it:
 
 ```bash
-kubectl apply -k .
-kubectl -n todo get all
+helm upgrade --install todo-system ./helm/todo-system \
+  --namespace todo --create-namespace -f ./helm/environments/kind.yaml --wait
+helm test todo-system --namespace todo
 ```
 
+Chart details and values: [helm/todo-system/README.md](helm/todo-system/README.md).
+
 NATS is the internal event bus: todo-service publishes task changes and activity-service consumes them to build
-the activity feed. It lives under `infra/` because it is a third-party runtime dependency, like Postgres.
+the activity feed. Postgres and NATS are third-party runtime dependencies; the chart can replace both with
+existing services (`postgres.enabled=false`, `nats.enabled=false`).
 
 ## Demos
 
 - [scripts/04-containers](scripts/04-containers/README.md) — lecture 04 Containers: images, networks, volumes and Compose
-- [scripts/07-kubernetes](scripts/07-kubernetes/README.md) — lecture 07 Kubernetes: Pods, Deployments, Services, configuration, persistent state, scaling and rollouts
+- [scripts/07-kubernetes](scripts/07-kubernetes/README.md) — lecture 07 Kubernetes: Pods, Deployments, Services, configuration, persistent state, Helm releases, scaling, rollouts and rollbacks
 
 ## Status and known gaps
 
@@ -117,7 +115,9 @@ Written without network access: **nothing here has been built or run yet.** Befo
    - Boot 4 auto-configures a Jackson 3 `tools.jackson.databind.json.JsonMapper` bean (injected in both services).
    - `io.nats:jnats:2.20.5` exists and has `Nats.connectReconnectOnConnect(Options)` (activity-service) and `Nats.connect(Options)`; bump if a newer version is current.
    - todo-service starts without NATS (`NatsClient`, background connect); activity-service still blocks until NATS is reachable.
-   - `nginxinc/nginx-unprivileged` renders `NGINX_RESOLVER` into `resolver` (frontend starts before its backends).
+   - `nginxinc/nginx-unprivileged` sources `/docker-entrypoint.d/10-resolver.envsh` before rendering templates, so `NGINX_RESOLVER` defaults to the container's DNS server (Compose and Kubernetes).
+   - Helm chart: Postgres starts as uid 70 with `PGDATA` in a subdirectory (non-root, works on volumes with `lost+found`).
+   - Helm 4 flags used by the 07 demo: `--take-ownership`, `--rollback-on-failure`, `uninstall --ignore-not-found`.
    - `/actuator/prometheus` is exposed with `spring-boot-starter-actuator` + `micrometer-registry-prometheus` under Boot 4 modularisation.
    - Image tags: `nginxinc/nginx-unprivileged:1.28-alpine`, `nats:2.11-alpine`, `registry:3`, `node:24-alpine`.
 3. Pin base images by digest once verified (see demo 20: tags move).

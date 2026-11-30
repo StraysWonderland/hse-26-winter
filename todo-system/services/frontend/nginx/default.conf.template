@@ -7,7 +7,8 @@ server {
     # Resolve upstream names per request (cached 10 s), not once at startup:
     # - nginx starts even if a backend is not running yet (502 until it is)
     # - scaled replicas are picked up without restarting nginx
-    # 127.0.0.11 = Docker's embedded DNS (user-defined networks). Kubernetes: kube-dns IP + FQDN service URLs.
+    # NGINX_RESOLVER defaults to the container's DNS server (10-resolver.envsh): Docker's 127.0.0.11 or the
+    # Kubernetes cluster DNS. On Kubernetes, use fully qualified Service names: nginx ignores DNS search domains.
     resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
 
     location /api/todos {
