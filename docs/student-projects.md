@@ -25,17 +25,15 @@ itself; extending it (for example with JetStream) does count.
 
 ## Ground rules
 
-- Fork the repository. Your fork must deploy reproducibly with documented commands, ideally one script.
-- Deliver Kubernetes changes through Helm: change the chart's values or templates, add the technology's official chart
-  as a [dependency](https://helm.sh/docs/topics/charts/#chart-dependencies), or install it as a separate release.
-  Do not apply hand-edited YAML that is not in the repository.
-- Keep application code changes minimal and explain each one.
+- If suitable: Fork the repository.
+- Your Infrastructure and Application must deploy reproducibly with documented commands, ideally one script.
+- Deliver Kubernetes changes through Helm or IaC
 - Name at least one limitation or trade-off of the technology, ideally one you hit yourself.
 
 ## Deliverables
 
-1. `PROJECT.md` in your fork: the problem, the chosen technology and why, architecture diagram, setup steps.
-2. A demo script (live or recorded) that shows the before/after on the running system.
+1. `PROJECT.md` in your repo/fork: the problem, the chosen technology and why, architecture diagram, setup steps.
+2. A demo script that shows the before/after on the running system.
 3. Evidence of the effect: a measurement, dashboard, log excerpt or failure that no longer happens.
 4. The limitation or trade-off, and what you would do next.
 
