@@ -115,9 +115,9 @@ Written without network access: **nothing here has been built or run yet.** Befo
    - Boot 4 auto-configures a Jackson 3 `tools.jackson.databind.json.JsonMapper` bean (injected in both services).
    - `io.nats:jnats:2.20.5` exists and has `Nats.connectReconnectOnConnect(Options)` (activity-service) and `Nats.connect(Options)`; bump if a newer version is current.
    - todo-service starts without NATS (`NatsClient`, background connect); activity-service still blocks until NATS is reachable.
-   - `nginxinc/nginx-unprivileged` sources `/docker-entrypoint.d/10-resolver.envsh` before rendering templates, so `NGINX_RESOLVER` defaults to the container's DNS server (Compose and Kubernetes).
+   - The nginx image entrypoint sources `/docker-entrypoint.d/10-resolver.envsh` before rendering templates, so `NGINX_RESOLVER` defaults to the container's DNS server (Compose and Kubernetes).
    - Helm chart: Postgres starts as uid 70 with `PGDATA` in a subdirectory (non-root, works on volumes with `lost+found`).
    - Helm 4 flags used by the 07 demo: `--take-ownership`, `--rollback-on-failure`, `uninstall --ignore-not-found`.
    - `/actuator/prometheus` is exposed with `spring-boot-starter-actuator` + `micrometer-registry-prometheus` under Boot 4 modularisation.
-   - Image tags: `nginxinc/nginx-unprivileged:1.30-alpine`, `nats:2.11-alpine`, `registry:3`, `node:24-alpine`.
+   - Image tags: `nginx:1.30-alpine` (made unprivileged in the Dockerfile), `nats:2.11-alpine`, `registry:3`, `node:24-alpine`.
 3. Pin base images by digest once verified (see demo 20: tags move).

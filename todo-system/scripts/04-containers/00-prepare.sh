@@ -11,7 +11,7 @@ MEM_GB=$(( $(docker info --format '{{.MemTotal}}') / 1024 / 1024 / 1024 ))
 
 # Build base images (gradle, node) are pulled by the builds below if missing.
 for img in postgres:17-alpine nats:2.11-alpine natsio/nats-box:latest eclipse-temurin:21-jre-alpine \
-           nginxinc/nginx-unprivileged:1.28-alpine "$ALPINE"; do
+           nginx:1.30-alpine "$ALPINE"; do
   docker pull -q "$img"
 done
 docker build -q -f scripts/04-containers/Dockerfile.naive -t todo-service:naive services/todo-service

@@ -7,14 +7,22 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY . .
 RUN npm run build
 
-# Static files only: no Node at runtime. Unprivileged nginx listens on 8080, runs as uid 101.
-FROM nginxinc/nginx-unprivileged:1.30-alpine
+# Static files only: no Node at runtime. nginx listens on 8080 and runs as uid 101 (non-root).
+# Official nginx image (security updates arrive within days), made unprivileged here: no root
+# needed for the pid file, temp files or the config rendered at container start.
+FROM nginx:1.30-alpine
 # Patch OS packages the base image tag may not have picked up yet. CI passes PATCH_DATE
-# (changes daily), which busts this layer in the build cache. nginx itself comes from
-# nginx.org, not the Alpine repos, so only a newer base image updates it.
-USER root
+# (changes daily), which busts this layer in the build cache.
 ARG PATCH_DATE
-RUN echo "OS patch level: ${PATCH_DATE:-unset}" && apk upgrade --no-cache
+RUN echo "OS patch level: ${PATCH_DATE:-unset}" && apk upgrade --no-cache \
+    && sed -i -e '/^user[[:space:]]/d' -e 's,^pid[[:space:]].*,pid /tmp/nginx.pid;,' /etc/nginx/nginx.conf \
+    && printf '%s\n' \
+        'client_body_temp_path /tmp/client_temp;' 'proxy_temp_path /tmp/proxy_temp;' \
+        'fastcgi_temp_path /tmp/fastcgi_temp;' 'uwsgi_temp_path /tmp/uwsgi_temp;' 'scgi_temp_path /tmp/scgi_temp;' \
+        > /etc/nginx/conf.d/00-temp-paths.conf \
+    && rm /etc/nginx/conf.d/default.conf \
+    && chown -R 101:0 /var/cache/nginx /etc/nginx/conf.d \
+    && chmod -R g+w /var/cache/nginx /etc/nginx/conf.d
 USER 101
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="frontend" \
