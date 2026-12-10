@@ -3,9 +3,15 @@
 #   every PR and every push to main          only after a merge to main
 #   ---------------------------------------  ------------------------------------------------
 #   1 check   Gradle check, npm build,       3 publish  push the images to GHCR,
-#             helm lint + template             package and push the chart (OCI) to GHCR
-#   2 build   three images, Trivy scan       4 deploy   install the published chart and images
-#                                                       into a throwaway kind cluster, helm test
+#             helm lint + template,                     package and push the chart (OCI) to GHCR
+#             secret scan
+#   2 build   three images, Trivy scan:      4 deploy   install the published chart and images
+#             report in the job summary and             into a throwaway kind cluster, helm test
+#             the Security tab, gate on
+#             fixable HIGH/CRITICAL
+#
+# Accepting a finding is a recorded decision: add it to the component's .trivyignore.yaml
+# with a statement and an expired_at date. Nothing is silently ignored.
 #
 # The deploy target is a kind cluster created on the GitHub runner, because a hosted runner
 # cannot reach a cluster on your laptop. It deploys exactly what was published, by digest,
@@ -113,16 +119,34 @@ jobs:
           fi
           echo "Chart version ${old} -> ${new}"
 
+  secret-scan:
+    name: check · secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # TruffleHog scans the commits of this push / PR
+          persist-credentials: false
+      - uses: trufflesecurity/trufflehog@3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc # v3.99.9
+        with:
+          version: 3.99.9   # pin the scanner image too (default is "latest")
+          extra_args: --results=verified,unknown
+
   # -------------------------------------------------- 2 build, 3 publish images ----
   image:
     name: image · ${{ matrix.component }}
-    needs: [java, frontend, chart]
+    needs: [java, frontend, chart, secret-scan]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
-      packages: write   # push to GHCR (main only)
+      security-events: write     # upload the Trivy SARIF to the Security tab
+      packages: write            # push to GHCR (main only)
     strategy:
+      fail-fast: false   # one failing image must not cancel the others
       matrix:
         component: [frontend, todo-service, activity-service]
     env:
@@ -133,8 +157,12 @@ jobs:
           persist-credentials: false
 
       # ghcr.io/<owner>/todo-system-<component>:sha-<commit>; GHCR requires lowercase names.
-      - name: Image name and tag
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/todo-system-${COMPONENT}:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
+      # PATCH_DATE changes daily and busts the cached "apk upgrade" layer, so OS fixes
+      # arrive without waiting for a new base image tag.
+      - name: Image name, tag and patch date
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/todo-system-${COMPONENT}:sha-${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "PATCH_DATE=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
@@ -165,7 +193,9 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: todo-system/services/${{ matrix.component }}
-          build-args: APP_VERSION=${{ github.sha }}
+          build-args: |
+            APP_VERSION=${{ github.sha }}
+            PATCH_DATE=${{ env.PATCH_DATE }}
           tags: ${{ env.IMAGE }}
           # Links the GHCR package to this repository (visible on the repo page, inherits access).
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -176,17 +206,55 @@ jobs:
           provenance: false
           sbom: false
 
-      # The gate before publishing: known, fixable HIGH or CRITICAL vulnerabilities fail the job.
-      - name: Scan for vulnerabilities
+      # Report: the table goes into the job summary on every run, PRs included. Never fails.
+      - name: Scan for vulnerabilities (report)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.71.2   # pin the scanner, not only the action
           image-ref: ${{ env.IMAGE }}
+          format: table
+          output: trivy-${{ matrix.component }}.txt
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: todo-system/services/${{ matrix.component }}/.trivyignore.yaml
+          exit-code: '0'
+      - name: Write scan report to the job summary
+        run: |
+          {
+            echo "### Trivy · ${COMPONENT} (fixable HIGH/CRITICAL)"
+            echo '```text'
+            cat "trivy-${COMPONENT}.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Gate: known, fixable HIGH/CRITICAL vulnerabilities fail the job, so nothing is published.
+      # Same scanner and DB as the report; the SARIF goes to the Security tab.
+      - name: Scan for vulnerabilities (gate)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_SKIP_DB_UPDATE: true
+          TRIVY_SKIP_JAVA_DB_UPDATE: true
+        with:
+          skip-setup-trivy: true   # installed by the report step
+          image-ref: ${{ env.IMAGE }}
+          format: sarif
+          output: trivy-${{ matrix.component }}.sarif
+          severity: HIGH,CRITICAL
+          limit-severities-for-sarif: true
+          ignore-unfixed: true
+          trivyignores: todo-system/services/${{ matrix.component }}/.trivyignore.yaml
           exit-code: '1'
 
-      - name: Push to GHCR (main only)
+      # Runs even when the gate failed, so the findings are visible in the Security tab and on the PR.
+      - name: Upload scan results to the Security tab
+        if: ${{ !cancelled() && hashFiles(format('trivy-{0}.sarif', matrix.component)) != '' }}
+        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: trivy-${{ matrix.component }}.sarif
+          category: trivy-${{ matrix.component }}
+
+      # Main only: publish exactly the image that was scanned.
+      - name: Push to GHCR
         if: github.event_name == 'push'
         env:
           TOKEN: ${{ github.token }}

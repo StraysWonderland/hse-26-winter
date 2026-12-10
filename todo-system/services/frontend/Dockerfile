@@ -9,6 +9,13 @@ RUN npm run build
 
 # Static files only: no Node at runtime. Unprivileged nginx listens on 8080, runs as uid 101.
 FROM nginxinc/nginx-unprivileged:1.28-alpine
+# Patch OS packages the base image tag may not have picked up yet. CI passes PATCH_DATE
+# (changes daily), which busts this layer in the build cache. nginx itself comes from
+# nginx.org, not the Alpine repos, so only a newer base image updates it.
+USER root
+ARG PATCH_DATE
+RUN echo "OS patch level: ${PATCH_DATE:-unset}" && apk upgrade --no-cache
+USER 101
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="frontend" \
       org.opencontainers.image.description="TODO system: React UI behind nginx" \

@@ -13,6 +13,10 @@ RUN --mount=type=cache,target=/gradle-home \
 RUN java -Djarmode=tools -jar build/libs/application.jar extract --layers --destination /extracted
 
 FROM eclipse-temurin:21-jre-alpine
+# Patch OS packages the base image tag may not have picked up yet. CI passes PATCH_DATE
+# (changes daily), which busts this layer in the build cache.
+ARG PATCH_DATE
+RUN echo "OS patch level: ${PATCH_DATE:-unset}" && apk upgrade --no-cache
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="activity-service" \
       org.opencontainers.image.description="TODO system: activity feed, consumes todo events (Spring Boot)" \
