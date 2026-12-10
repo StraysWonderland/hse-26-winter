@@ -169,12 +169,12 @@ jobs:
 
       # BuildKit cache mounts (RUN --mount=type=cache) are not exported by cache-to: type=gha.
       # Without this, every run downloads all Gradle dependencies from Maven Central again,
-      # which gets the runner IP rate-limited (HTTP 429). Restore the cache on the runner,
-      # inject it into the builder's cache mount, and extract + save it again after the build.
+      # which gets the runner IP rate-limited (HTTP 429). Restore the cache on the runner and
+      # inject it into the builder's cache mount; after the build it is extracted and saved.
       - name: Restore Gradle cache
         id: gradle-cache
         if: matrix.component != 'frontend'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: gradle-home
           key: gradle-home-${{ matrix.component }}-${{ hashFiles(format('todo-system/services/{0}/build.gradle.kts', matrix.component), format('todo-system/services/{0}/settings.gradle.kts', matrix.component)) }}
@@ -186,7 +186,7 @@ jobs:
           builder: ${{ steps.buildx.outputs.name }}
           cache-map: |
             { "gradle-home": "/gradle-home" }
-          skip-extraction: ${{ steps.gradle-cache.outputs.cache-hit }}
+          skip-extraction: true   # extracted explicitly below, before the scan can fail the job
 
       # Build on every run, so a broken Dockerfile fails the PR. Nothing is pushed yet.
       - name: Build
@@ -205,6 +205,33 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
           provenance: false
           sbom: false
+
+      # Save the Gradle cache right after the build, not in a post step: post steps only save
+      # when the whole job succeeds, so a red scan would otherwise leave the cache empty forever.
+      # Reads the builder's /gradle-home cache mount via a throwaway build and exports it.
+      - name: Extract Gradle cache from BuildKit
+        if: matrix.component != 'frontend' && steps.gradle-cache.outputs.cache-hit != 'true'
+        env:
+          BUILDER: ${{ steps.buildx.outputs.name }}
+        run: |
+          rm -rf gradle-home cache-extract && mkdir cache-extract
+          cat > cache-extract/Dockerfile <<'EOF'
+          FROM ghcr.io/containerd/busybox:latest AS extract
+          ARG RUN_ID
+          RUN --mount=type=cache,target=/gradle-home \
+              echo "run ${RUN_ID}" && mkdir -p /out && cp -a /gradle-home/. /out/
+          FROM scratch
+          COPY --from=extract /out /
+          EOF
+          docker buildx build --builder "${BUILDER}" --build-arg "RUN_ID=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --output type=local,dest=gradle-home cache-extract
+          du -sh gradle-home
+      - name: Save Gradle cache
+        if: matrix.component != 'frontend' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: gradle-home
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       # Report: the table goes into the job summary on every run, PRs included. Never fails.
       - name: Scan for vulnerabilities (report)
