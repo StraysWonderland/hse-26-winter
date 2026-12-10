@@ -8,7 +8,7 @@ COPY . .
 RUN npm run build
 
 # Static files only: no Node at runtime. Unprivileged nginx listens on 8080, runs as uid 101.
-FROM nginxinc/nginx-unprivileged:1.28-alpine
+FROM nginxinc/nginx-unprivileged:1.30-alpine
 # Patch OS packages the base image tag may not have picked up yet. CI passes PATCH_DATE
 # (changes daily), which busts this layer in the build cache. nginx itself comes from
 # nginx.org, not the Alpine repos, so only a newer base image updates it.

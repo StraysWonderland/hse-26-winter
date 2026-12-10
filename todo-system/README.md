@@ -119,5 +119,5 @@ Written without network access: **nothing here has been built or run yet.** Befo
    - Helm chart: Postgres starts as uid 70 with `PGDATA` in a subdirectory (non-root, works on volumes with `lost+found`).
    - Helm 4 flags used by the 07 demo: `--take-ownership`, `--rollback-on-failure`, `uninstall --ignore-not-found`.
    - `/actuator/prometheus` is exposed with `spring-boot-starter-actuator` + `micrometer-registry-prometheus` under Boot 4 modularisation.
-   - Image tags: `nginxinc/nginx-unprivileged:1.28-alpine`, `nats:2.11-alpine`, `registry:3`, `node:24-alpine`.
+   - Image tags: `nginxinc/nginx-unprivileged:1.30-alpine`, `nats:2.11-alpine`, `registry:3`, `node:24-alpine`.
 3. Pin base images by digest once verified (see demo 20: tags move).
